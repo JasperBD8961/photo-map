@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>My photo map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Photo map">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" crossorigin="anonymous" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14211f);--ink:light-dark(#182624,#eef4f1);--soft:light-dark(#52635f,#a9bab5);--line:light-dark(#d5dedb,#33443f);--fill:light-dark(#eef3f1,#20312d);--red:#c62f2b;--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.45 Overpass,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:0;border-radius:8px;background:var(--fill);font-weight:600;cursor:pointer}
+button.go{background:var(--red);color:#fff}
+button.plain{background:none}
+:focus-visible{outline:3px solid #2a7de1;outline-offset:2px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+#stage{position:relative;flex:1}
+#map{position:absolute;inset:0;background:#cfdcd7}
+#top{position:absolute;z-index:3;top:calc(10px + var(--safe-t));left:10px;right:58px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
+#top>*{pointer-events:auto;box-shadow:0 1px 5px #0004;border-radius:8px}
+#find{flex:1 1 200px;max-width:380px;position:relative;margin:0}
+#find input{border:0}
+#hits{position:absolute;top:48px;left:0;right:0;background:var(--bg);border-radius:8px;box-shadow:0 3px 12px #0005;overflow:hidden}
+#hits button{display:block;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);font-weight:400;padding:9px 12px}
+#looks{display:flex;background:var(--bg)}
+#looks button{background:none;font-size:14px;padding:0 12px}
+#looks button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.pin{width:54px;height:54px;padding:0;border:3px solid #fff;border-radius:10px;background:#789 center/cover;box-shadow:0 2px 7px #0007;min-height:0}
+.pin::after{content:"";position:absolute;left:50%;bottom:-10px;margin-left:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0}
+.pin b{position:absolute;top:-10px;right:-10px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--red);color:#fff;font-size:13px;line-height:25px}
+#aim{position:absolute;z-index:2;left:50%;top:50%;width:36px;height:48px;margin:-48px 0 0 -18px;pointer-events:none;filter:drop-shadow(0 3px 3px #0006)}
+#place{position:absolute;z-index:4;left:10px;right:10px;bottom:14px;max-width:520px;margin:auto;padding:12px;background:var(--bg);border-radius:12px;box-shadow:0 3px 16px #0006}
+#place>div{display:flex;gap:12px;align-items:center}
+#place img{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none}
+#place p{margin:0}
+#place .acts{flex-wrap:wrap;gap:8px;margin-top:10px}
+#strip{border-top:1px solid var(--line);padding:10px 0 calc(8px + var(--safe-b))}
+#bar{display:flex;gap:8px;align-items:center;padding:0 12px 8px}
+#trip{width:auto;max-width:190px;font-weight:600}
+#kinds{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none;padding:3px}
+#kinds button{flex:none;font-size:14px;padding:0 12px}
+#kinds button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#line{display:flex;gap:8px;overflow-x:auto;padding:3px 12px;min-height:98px;align-items:flex-end}
+#line h2{flex:none;align-self:center;margin:0 2px 0 8px;font-size:21px;font-weight:800}
+#line button{flex:none;width:86px;padding:0;background:none;text-align:left;font-size:13px;font-weight:400;line-height:1.25}
+#line img{display:block;width:86px;height:66px;object-fit:cover;border-radius:8px;margin-bottom:3px}
+#line span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#empty{align-self:center;margin:0 auto;max-width:46ch;text-align:center;color:var(--soft)}
+#card{position:fixed;z-index:10;inset:auto 0 0;max-height:88%;overflow:auto;background:var(--bg);border-radius:16px 16px 0 0;box-shadow:0 -4px 24px #0006;padding-bottom:var(--safe-b)}
+#card figure{margin:0;position:relative;background:#0c1413}
+#card figure img{display:block;width:100%;max-height:52vh;object-fit:contain}
+#card figure button{position:absolute;background:#0c1413cc;color:#fff;width:44px;padding:0;font-size:22px}
+#shut{top:10px;right:10px}#prev{left:10px;top:calc(50% - 22px)}#next{right:10px;top:calc(50% - 22px)}
+.in{padding:14px 18px 18px}
+.in h1{margin:0 0 2px;font-size:25px;line-height:1.15;overflow-wrap:anywhere}
+.in p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.when{color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.three{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px}
+#say{position:fixed;z-index:20;left:50%;transform:translateX(-50%);top:calc(118px + var(--safe-t));width:max-content;max-width:calc(100% - 24px);background:#14211f;color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 3px 14px #0007}
+#say button{background:#fff;color:#14211f}
+#more{position:relative}
+#menu{position:absolute;z-index:6;right:0;bottom:50px;width:250px;background:var(--bg);border-radius:10px;box-shadow:0 3px 18px #0006;padding:6px}
+#menu button{width:100%;text-align:left;background:none}
+#menu p{margin:4px 14px 8px;font-size:13px;color:var(--soft)}
+@media(max-width:600px){#bar{flex-wrap:wrap}#kinds{order:3;flex:1 0 100%}#trip{flex:1 1 90px}#add{flex:none}}
+@media(min-width:760px){#card{inset:0 0 0 auto;width:400px;max-height:none;border-radius:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="map"></div>
+  <div id="top">
+    <form id="find" role="search"><input id="q" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"><div id="hits" hidden></div></form>
+    <div id="looks" role="group" aria-label="Map view">
+      <button id="world">World</button><button data-look="map" aria-pressed="true">Map</button><button data-look="sat" aria-pressed="false">Satellite</button><button id="tilt" aria-pressed="false">3D</button>
+    </div>
+  </div>
+  <svg id="aim" viewBox="0 0 36 48" hidden><path d="M18 47C18 47 2 29 2 17a16 16 0 0 1 32 0c0 12-16 30-16 30z" fill="#c62f2b" stroke="#fff" stroke-width="2.5"/><circle cx="18" cy="17" r="6" fill="#fff"/></svg>
+  <div id="place" hidden>
+    <div><img id="pimg" alt=""><p id="ptext"></p></div>
+    <div class="acts"><button class="go" id="here">Put it here</button><button id="allhere"></button><button class="plain" id="later">Later</button></div>
+  </div>
+</div>
+<section id="strip" aria-label="Timeline">
+  <div id="bar">
+    <select id="trip" aria-label="Trip"></select>
+    <div id="kinds"></div>
+    <div id="more"><button id="dots" aria-label="Backup options" aria-expanded="false">Backup</button>
+      <div id="menu" hidden><button id="save">Save a backup file</button><button id="load">Restore from a backup</button><p>Photos are kept only in this browser. Save a backup now and then, and use it to move to another device.</p></div></div>
+    <button class="go" id="add">Add photos</button>
+  </div>
+  <div id="line"></div>
+</section>
+<aside id="card" aria-label="Photo" hidden></aside>
+<div id="say" role="status" hidden><span></span><button hidden>Undo</button></div>
+<input type="file" id="files" accept="image/*" multiple hidden>
+<input type="file" id="bfile" accept=".json,application/json" hidden>
+
+<script crossorigin="anonymous" src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script crossorigin="anonymous" src="https://unpkg.com/exifr@7.1.3/dist/full.umd.js"></script>
+<script>
+{
+// ---------- settings you may want to change ----------
+const START = {center:[85,15], zoom:1};                          // whole world, until there are photos to show
+const KINDS = ['Wildlife','Family','Trail','Lookout','Other'];
+const MAX_SIDE = 2000;                                            // stored photo size, pixels
+// ------------------------------------------------------
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const $ = id => document.getElementById(id);
+const el = (tag, props={}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let photos = [], kind = 'All', trip = '', queue = [], markers = [], fullUrl = null, sayTimer;
+
+// ---------- storage (IndexedDB, in this browser only) ----------
+const dbReady = new Promise((ok, no) => {
+  const r = indexedDB.open('photo-map', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('photos', {keyPath:'id'});
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const store = async (mode, fn) => { const db = await dbReady; return new Promise((ok, no) => {
+  const t = db.transaction('photos', mode), q = fn(t.objectStore('photos'));
+  t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); };
+const put = p => store('readwrite', s => s.put(p));
+const drop = id => store('readwrite', s => s.delete(id));
+
+function say(text, undo, label = 'Undo'){
+  const [span, b] = $('say').children; span.textContent = text; b.hidden = !undo; b.textContent = label;
+  b.onclick = () => { $('say').hidden = true; undo(); };
+  $('say').hidden = false; clearTimeout(sayTimer); sayTimer = setTimeout(() => $('say').hidden = true, label !== 'Undo' ? 60000 : undo ? 9000 : 5000);
+}
+
+// ---------- dates: a year alone is fine for old family photos ----------
+const when = p => !p.y ? 'No date' : [p.m && p.d, p.m && MONTHS[p.m-1], p.y].filter(Boolean).join(' ');
+const order = p => p.y ? p.y*10000 + (p.m||0)*100 + (p.d||0) : 1e9;
+const byDate = (a,b) => order(a)-order(b) || (a.time||0)-(b.time||0) || a.added-b.added;
+const placed = p => Number.isFinite(p.lat) && Number.isFinite(p.lng);
+const shown = () => photos.filter(p => (kind === 'All' || p.kind === kind) && (!trip || p.trip === trip)).sort(byDate);
+
+// ---------- map ----------
+const map = new maplibregl.Map({container:'map', style:'https://tiles.openfreemap.org/styles/liberty', ...START, maxPitch:75, attributionControl:{compact:true}});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'top-right');
+map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true}}), 'top-right');
+map.on('load', () => {
+  const layers = map.getStyle().layers;
+  if (map.getLayer('road_path_pedestrian')) {                    // make walking tracks easy to see
+    map.setLayerZoomRange('road_path_pedestrian', 13, 24);
+    map.setPaintProperty('road_path_pedestrian', 'line-color', '#9a4a22');
+    map.setPaintProperty('road_path_pedestrian', 'line-width', ['interpolate',['linear'],['zoom'],13,1.2,18,3.5]);
+  }
+  const under = (layers.find(l => l['source-layer'] === 'transportation') || layers.find(l => l.type === 'symbol') || {}).id;
+  const dem = {type:'raster-dem', encoding:'terrarium', tileSize:256, maxzoom:14, tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], attribution:'Terrain: Mapzen / AWS'};
+  map.addSource('dem', dem); map.addSource('dem3d', dem);
+  map.addSource('sat', {type:'raster', tileSize:256, maxzoom:14, tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'], attribution:'Sentinel-2 cloudless by EOX (Copernicus data 2020)'});
+  map.addLayer({id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}}, under);
+  map.addLayer({id:'hills', type:'hillshade', source:'dem', paint:{'hillshade-exaggeration':.45}}, under);
+  for (const b of document.querySelectorAll('[data-look]')) b.onclick = () => {
+    map.setLayoutProperty('sat', 'visibility', b.dataset.look === 'sat' ? 'visible' : 'none');
+    map.setLayoutProperty('hills', 'visibility', b.dataset.look === 'sat' ? 'none' : 'visible');
+    document.querySelectorAll('[data-look]').forEach(x => x.ariaPressed = x === b);
+  };
+  $('tilt').onclick = () => {
+    const on = $('tilt').ariaPressed !== 'true'; $('tilt').ariaPressed = on;
+    map.setTerrain(on ? {source:'dem3d', exaggeration:1.3} : null); map.easeTo({pitch: on ? 62 : 0, bearing: on ? map.getBearing() : 0});
+  };
+});
+
+// Photos close together on screen share one pin with a count.
+function drawPins(){
+  markers.forEach(m => m.remove()); markers = [];
+  const groups = [];
+  for (const p of shown().filter(placed)) {
+    const xy = map.project([p.lng, p.lat]);
+    const g = groups.find(g => Math.hypot(g.xy.x-xy.x, g.xy.y-xy.y) < 50);
+    g ? g.items.push(p) : groups.push({xy, items:[p]});
+  }
+  for (const {items} of groups) {
+    const p = items[items.length-1];
+    const b = el('button', {className:'pin', ariaLabel: items.length > 1 ? items.length+' photos' : (p.title || 'Photo')+', '+when(p)});
+    b.style.backgroundImage = `url("${p.thumb}")`;
+    if (items.length > 1) b.append(el('b', {textContent:items.length}));
+    b.onclick = e => { e.stopPropagation(); if (queue.length) return;
+      const box = new maplibregl.LngLatBounds(); items.forEach(i => box.extend([i.lng,i.lat]));
+      const spread = box.getNorthEast().distanceTo(box.getSouthWest());
+      if (items.length > 1 && spread > 25 && map.getZoom() < 17) map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:18});
+      else openCard(p.id, items.map(i => i.id));
+    };
+    markers.push(new maplibregl.Marker({element:b, anchor:'bottom', offset:[0,-9]}).setLngLat([p.lng,p.lat]).addTo(map));
+  }
+}
+map.on('moveend', drawPins);
+map.on('click', e => { if (queue.length) map.easeTo({center:e.lngLat}); });
+
+// ---------- trips and the world view ----------
+function fitAll(list, quick){
+  const on = list.filter(placed); map.setPadding({top:0,bottom:0,left:0,right:0});
+  if (!on.length) return map.easeTo({...START, pitch:map.getPitch(), duration:quick ? 0 : 1200});
+  const box = new maplibregl.LngLatBounds(); on.forEach(p => box.extend([p.lng,p.lat]));
+  map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:13, duration:quick ? 0 : 1800});
+}
+const tripNames = () => [...new Set([...photos.slice().sort(byDate).map(p => p.trip), trip].filter(Boolean))];
+function drawTrips(){
+  const opt = (value, textContent) => el('option', {value, textContent});
+  $('trip').replaceChildren(opt('', 'All trips'), ...tripNames().map(t => opt('t:'+t, t)), opt('new', 'New trip…'));
+  $('trip').value = trip ? 't:'+trip : '';
+}
+$('trip').onchange = () => { const v = $('trip').value;
+  if (v === 'new') { const n = (prompt('Name this trip, for example Europe 2024') || '').trim().slice(0, 60); if (n) { trip = n; say(`Photos you add now go into ${n}`); } }
+  else trip = v.slice(2);
+  kind = 'All'; shutCard(); draw(); if (v !== 'new') fitAll(shown());
+};
+$('world').onclick = () => { shutCard(); trip = ''; kind = 'All'; draw(); fitAll(photos); };
+
+// ---------- timeline ----------
+function draw(){
+  drawTrips();
+  $('kinds').replaceChildren(...['All',...KINDS].map(k => el('button', {textContent:k, ariaPressed:k===kind, onclick(){ kind = k; draw(); }})));
+  const list = shown(), kids = []; let last;
+  for (const p of list) {
+    const y = p.y || 'No date'; if (y !== last) kids.push(el('h2', {textContent:last = y}));
+    kids.push(el('button', {onclick(){ openCard(p.id); }}, el('img', {src:p.thumb, alt:''}),
+      el('span', {textContent: placed(p) ? (p.title || when(p)) : 'Not on map yet'})));
+  }
+  if (!list.length) kids.push(el('p', {id:'empty', textContent: photos.length ? 'No photos here yet. Tap Add photos to start.' : 'Add a photo and it goes to the spot where it was taken. If the photo has no location saved, you choose the spot yourself.'}));
+  $('line').replaceChildren(...kids); drawPins();
+}
+
+// ---------- adding ----------
+async function shrink(blob, side, quality){
+  const url = URL.createObjectURL(blob), img = new Image();
+  try { img.src = url; await img.decode();
+    const k = Math.min(1, side/Math.max(img.naturalWidth, img.naturalHeight));
+    const c = el('canvas', {width:Math.max(1,Math.round(img.naturalWidth*k)), height:Math.max(1,Math.round(img.naturalHeight*k))});
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return {c, blob: await new Promise((ok,no) => c.toBlob(b => b ? ok(b) : no(Error('encode')), 'image/jpeg', quality))};
+  } finally { URL.revokeObjectURL(url); }
+}
+const thumbOf = async blob => (await shrink(blob, 220, .8)).c.toDataURL('image/jpeg', .75);
+
+async function addFiles(files, at){
+  const fresh = [], bad = [];
+  for (const [i, f] of files.entries()) {
+    say(`Adding photo ${i+1} of ${files.length}`);
+    try {
+      let gps, tag;
+      try { gps = await exifr.gps(f); } catch {}
+      try { tag = await exifr.parse(f, ['DateTimeOriginal','CreateDate']); } catch {}
+      const t = tag && (tag.DateTimeOriginal || tag.CreateDate), dated = t instanceof Date && !isNaN(t);
+      const {blob} = await shrink(f, MAX_SIDE, .86);
+      const ok = gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && (gps.latitude || gps.longitude);
+      const spot = ok ? {lat:gps.latitude, lng:gps.longitude} : at || {lat:null, lng:null};
+      const p = {id:crypto.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2), blob, thumb:await thumbOf(blob), ...spot,
+        y:dated ? t.getFullYear() : null, m:dated ? t.getMonth()+1 : null, d:dated ? t.getDate() : null, time:dated ? +t : null,
+        title:'', note:'', trip, kind:kind === 'All' ? 'Other' : kind, added:Date.now()+i};
+      await put(p); photos.push(p); fresh.push(p);
+    } catch (e) { console.error(e); bad.push(e?.name === 'QuotaExceededError' ? f.name+' (this browser is out of space)' : f.name); }
+  }
+  navigator.storage?.persist?.(); draw();
+  if (bad.length) say('Could not add '+bad.join(', ')+'. Try it as a JPEG.');
+  else { const n = fresh.filter(placed).length; say(n ? `${n} of ${fresh.length} placed on the map` : 'Now choose where it was taken'); }
+  const on = fresh.filter(placed);
+  if (on.length === 1) map.flyTo({center:[on[0].lng,on[0].lat], zoom:Math.max(map.getZoom(),14)});
+  else if (on.length) { const box = new maplibregl.LngLatBounds(); on.forEach(p => box.extend([p.lng,p.lat])); map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:15}); }
+  queue = fresh.filter(p => !placed(p));
+  if (queue.length) askPlace(); else if (fresh.length === 1) openCard(fresh[0].id, null, true);
+}
+$('add').onclick = () => $('files').click();
+$('files').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f); };
+const stage = $('stage');
+stage.ondragover = e => e.preventDefault();
+stage.ondrop = e => { e.preventDefault(); const f = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name)); if (!f.length) return;
+  const r = stage.getBoundingClientRect(), {lng,lat} = map.unproject([e.clientX-r.left, e.clientY-r.top]).wrap(); addFiles(f, {lng,lat}); };
+
+// ---------- choosing a spot ----------
+function askPlace(){
+  const p = queue[0], on = !!p; $('place').hidden = !on; $('aim').toggleAttribute('hidden', !on); if (!on) return;
+  shutCard(); $('pimg').src = p.thumb;
+  $('ptext').textContent = 'Search for the place or move the map, until the red pin sits where this was taken.';
+  $('allhere').hidden = queue.length < 2; $('allhere').textContent = `Put all ${queue.length} here`;
+}
+async function setSpot(n){
+  const {lng,lat} = map.getCenter().wrap(), done = queue.splice(0, n);
+  for (const p of done) { p.lng = lng; p.lat = lat; await put(p); }
+  draw(); askPlace(); if (!queue.length && done.length === 1) openCard(done[0].id, null, !done[0].title);
+}
+$('here').onclick = () => setSpot(1);
+$('allhere').onclick = () => setSpot(queue.length);
+$('later').onclick = () => { queue = []; askPlace(); };
+
+// ---------- one photo ----------
+function shutCard(){ $('card').hidden = true; $('card').replaceChildren(); if (fullUrl) URL.revokeObjectURL(fullUrl); fullUrl = null; }
+function openCard(id, ids, edit){
+  shutCard(); const p = photos.find(p => p.id === id); if (!p) return;
+  const run = ids || shown().map(p => p.id), at = run.indexOf(id);
+  fullUrl = URL.createObjectURL(p.blob);
+  const pic = el('figure', {}, el('img', {src:fullUrl, alt:p.title || 'Photo'}), el('button', {id:'shut', ariaLabel:'Close', textContent:'×', onclick:shutCard}));
+  if (at > 0) pic.append(el('button', {id:'prev', ariaLabel:'Earlier photo', textContent:'‹', onclick(){ openCard(run[at-1], ids); }}));
+  if (at >= 0 && at < run.length-1) pic.append(el('button', {id:'next', ariaLabel:'Later photo', textContent:'›', onclick(){ openCard(run[at+1], ids); }}));
+  $('card').append(pic, edit ? form(p, ids) : view(p, ids)); $('card').hidden = false; $('card').scrollTop = 0;
+  if (!edit && placed(p)) map.easeTo({center:[p.lng,p.lat], zoom:Math.max(map.getZoom(),13), padding: innerWidth < 760 ? {bottom:Math.round(stage.clientHeight*.5),right:0} : {right:380,bottom:0}});
+  else map.setPadding({bottom:0,right:0});
+}
+function view(p, ids){
+  const box = el('div', {className:'in'}, el('h1', {textContent:p.title || 'Untitled photo'}), el('div', {className:'when', textContent:[when(p), p.trip, p.kind].filter(Boolean).join(' · ')}));
+  if (p.note) box.append(el('p', {textContent:p.note}));
+  box.append(el('div', {className:'row'},
+    el('button', {textContent:'Edit', onclick(){ openCard(p.id, ids, true); }}),
+    el('button', {textContent:placed(p) ? 'Move pin' : 'Put on map', onclick(){ map.setPadding({bottom:0,right:0}); if (placed(p)) map.jumpTo({center:[p.lng,p.lat]}); queue = [p]; askPlace(); }}),
+    el('button', {className:'plain', textContent:'Delete', async onclick(){ await drop(p.id); photos = photos.filter(x => x !== p); shutCard(); draw(); say('Photo deleted', async () => { await put(p); photos.push(p); draw(); }); }})));
+  return box;
+}
+function form(p, ids){
+  const opt = (v, t, on) => el('option', {value:v, textContent:t, selected:on});
+  const f = el('form', {className:'in'});
+  const title = el('input', {id:'f-title', value:p.title, placeholder:'My first platypus', maxLength:120});
+  const note = el('textarea', {id:'f-note', value:p.note, rows:3, placeholder:'What happened, who was there'});
+  const d = el('input', {id:'f-d', type:'number', min:1, max:31, placeholder:'Day', value:p.d || '', ariaLabel:'Day'});
+  const m = el('select', {id:'f-m', ariaLabel:'Month'}, opt('', 'Month', !p.m), ...MONTHS.map((t,i) => opt(i+1, t, p.m === i+1)));
+  const y = el('input', {id:'f-y', type:'number', min:1826, max:new Date().getFullYear(), placeholder:'Year', value:p.y || '', ariaLabel:'Year'});
+  const k = el('select', {id:'f-k'}, ...KINDS.map(t => opt(t, t, p.kind === t)));
+  const tr = el('input', {id:'f-trip', value:p.trip || '', maxLength:60, placeholder:'Europe 2024'}); tr.setAttribute('list', 'trips');
+  const lab = (id, t) => el('label', {htmlFor:id, textContent:t});
+  f.append(lab('f-title','Title'), title, lab('f-note','Comment'), note, lab('f-y','Date (just the year is fine)'), el('div', {className:'three'}, d, m, y), lab('f-trip','Trip'), tr, el('datalist', {id:'trips'}, ...tripNames().map(t => el('option', {value:t}))), lab('f-k','Type'), k,
+    el('div', {className:'row'}, el('button', {className:'go', textContent:'Save'}), el('button', {type:'button', textContent:'Cancel', onclick(){ openCard(p.id, ids); }})));
+  f.onsubmit = async e => { e.preventDefault();
+    const Y = +y.value || null, M = Y && +m.value || null, D = M && +d.value || null;
+    if (!Y && (m.value || d.value)) { y.setCustomValidity('Add the year too'); y.reportValidity(); return; }
+    if (D && new Date(Y, M-1, D).getDate() !== D) { d.setCustomValidity('That day is not in that month'); d.reportValidity(); return; }
+    if (Y !== p.y || M !== p.m || D !== p.d) p.time = null;
+    Object.assign(p, {title:title.value.trim(), note:note.value.trim(), y:Y, m:M, d:D, trip:tr.value.trim(), kind:k.value});
+    try { await put(p); } catch { return say('That did not save. This browser may be out of space.'); }
+    if (kind !== 'All' && kind !== p.kind) kind = 'All';
+    if (trip && trip !== p.trip) trip = '';
+    draw(); openCard(p.id, ids);
+  };
+  f.oninput = () => { y.setCustomValidity(''); d.setCustomValidity(''); };
+  return f;
+}
+addEventListener('keydown', e => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'Escape') shutCard(); if ($('card').hidden) return;
+  if (e.key === 'ArrowLeft') $('prev')?.click(); if (e.key === 'ArrowRight') $('next')?.click(); });
+
+// ---------- place search (Photon, then Nominatim if it is down; both use OpenStreetMap data) ----------
+const getJson = async u => { const r = await fetch(u, {signal:AbortSignal.timeout(6000)}); if (!r.ok) throw Error(r.status); return r.json(); };
+const photon = async q => { const c = map.getCenter();
+  return (await getJson(`https://photon.komoot.io/api/?limit=5&lat=${c.lat.toFixed(1)}&lon=${c.lng.toFixed(1)}&q=${encodeURIComponent(q)}`)).features.map(h => { const a = h.properties, x = a.extent;
+    return {name:[...new Set([a.name || a.street, a.city, a.state, a.country].filter(Boolean))].join(', '), at:h.geometry.coordinates, box:x && [[x[0],x[3]],[x[2],x[1]]]}; }); };
+const nominatim = async q => (await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`)).map(h => { const b = h.boundingbox.map(Number);
+  return {name:h.display_name, at:[+h.lon,+h.lat], box:[[b[2],b[0]],[b[3],b[1]]]}; });
+$('find').onsubmit = async e => { e.preventDefault(); const q = $('q').value.trim(), box = $('hits'); if (!q) return;
+  try {
+    const hits = await photon(q).catch(() => nominatim(q));
+    if (!hits.length) return say('No place found with that name');
+    box.replaceChildren(...hits.map(h => el('button', {type:'button', textContent:h.name, onclick(){
+      box.hidden = true; $('q').blur();
+      h.box ? map.fitBounds(h.box, {maxZoom:15, padding:30}) : map.flyTo({center:h.at, zoom:14}); }})));
+    box.hidden = false;
+  } catch { say('Place search is not available right now'); }
+};
+$('q').oninput = () => $('hits').hidden = true;
+
+// ---------- backup ----------
+$('dots').onclick = () => { const m = $('menu'); m.hidden = !m.hidden; $('dots').ariaExpanded = !m.hidden; };
+addEventListener('click', e => { if (!$('more').contains(e.target)) $('menu').hidden = true; });
+const toData = b => new Promise((ok,no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+$('save').onclick = async () => { $('menu').hidden = true; if (!photos.length) return say('Nothing to back up yet');
+  const parts = ['{"app":"photo-map","photos":['];
+  for (const [i,p] of photos.entries()) { const {thumb, blob, ...rest} = p; parts.push((i ? ',' : '')+JSON.stringify({...rest, image:await toData(blob)})); }
+  const t = new Date(), day = [t.getFullYear(), t.getMonth()+1, t.getDate()].map(n => String(n).padStart(2,'0')).join('-');
+  const name = `photo-map-backup-${day}.json`, file = new File([...parts, ']}'], name, {type:'application/json'});
+  // iPhone and iPad: hand the file to the share sheet, where "Save to Files" keeps it
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({files:[file]}))
+    return say('Backup ready', () => navigator.share({files:[file]}).catch(e => { if (e.name !== 'AbortError') say('The backup could not be shared'); }), 'Save it');
+  const url = URL.createObjectURL(file);
+  el('a', {href:url, download:name}).click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+$('load').onclick = () => { $('menu').hidden = true; $('bfile').click(); };
+$('bfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text()); if (data.app !== 'photo-map') throw Error('format'); let n = 0;
+    const num = v => Number.isFinite(v) ? v : null;
+    for (const r of data.photos) { if (photos.some(p => p.id === r.id) || !/^data:image\/jpeg;base64,/.test(r.image)) continue;
+      const blob = new Blob([Uint8Array.from(atob(r.image.split(',')[1]), c => c.charCodeAt(0))], {type:'image/jpeg'});
+      const p = {id:String(r.id), blob, thumb:await thumbOf(blob), lat:num(r.lat), lng:num(r.lng), y:num(r.y), m:num(r.m), d:num(r.d), time:num(r.time), title:String(r.title||''), note:String(r.note||''), trip:String(r.trip||''), kind:KINDS.includes(r.kind) ? r.kind : 'Other', added:num(r.added) || Date.now()};
+      await put(p); photos.push(p); n++; }
+    draw(); fitAll(photos); say(`${n} photos restored`);
+  } catch { draw(); say('That file could not be fully restored. Choose a backup saved from this page.'); }
+};
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+draw();
+store('readonly', s => s.getAll()).then(r => { photos = r; draw(); if (r.some(placed)) fitAll(r, true); }, () => say('This browser is blocking storage, so photos will not be kept. Turn off private browsing.'));
+}
+</script>
+</body>
+</html>
