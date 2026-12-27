@@ -1,9 +1,10 @@
 // Lets the photo map open without signal, and keeps map areas you have already looked at.
 // Your photos are not stored here; they live in the app's own database on the phone.
-const SHELL = 'shell-v1', MAPS = 'maps-v1', MAX_MAPS = 1500;
+const SHELL = 'shell-v2', MAPS = 'maps-v1', MAX_MAPS = 1500;
 const FILES = ['./', './icon.png',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
+  'https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js',
   'https://unpkg.com/exifr@7.1.3/dist/full.umd.js'];
 const MAP_HOSTS = ['tiles.openfreemap.org', 's3.amazonaws.com', 'tiles.maps.eox.at', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 

@@ -69,10 +69,11 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 #say{position:fixed;z-index:20;left:50%;transform:translateX(-50%);top:calc(118px + var(--safe-t));width:max-content;max-width:calc(100% - 24px);background:#14211f;color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 3px 14px #0007}
 #say button{background:#fff;color:#14211f}
 #more{position:relative}
-#menu{position:absolute;z-index:6;right:0;bottom:50px;width:250px;background:var(--bg);border-radius:10px;box-shadow:0 3px 18px #0006;padding:6px}
+#menu{position:absolute;z-index:6;right:0;bottom:50px;width:270px;background:var(--bg);border-radius:10px;box-shadow:0 3px 18px #0006;padding:6px}
 #menu button{width:100%;text-align:left;background:none}
+#menu form{padding:0 10px 8px}#menu form button{margin-top:12px;text-align:center;background:var(--red)}#menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 #menu p{margin:4px 14px 8px;font-size:13px;color:var(--soft)}
-@media(max-width:600px){#bar{flex-wrap:wrap}#kinds{order:3;flex:1 0 100%}#trip{flex:1 1 90px}#add{flex:none}}
+@media(max-width:600px){#strip{position:relative}#more{position:static}#menu{left:12px;right:12px;bottom:calc(100% + 8px);width:auto}#bar{flex-wrap:wrap}#kinds{order:3;flex:1 0 100%}#trip{flex:1 1 90px}#add{flex:none}}
 @media(min-width:760px){#card{inset:0 0 0 auto;width:400px;max-height:none;border-radius:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -96,8 +97,9 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
   <div id="bar">
     <select id="trip" aria-label="Trip"></select>
     <div id="kinds"></div>
-    <div id="more"><button id="dots" aria-label="Backup options" aria-expanded="false">Backup</button>
-      <div id="menu" hidden><button id="save">Save a backup file</button><button id="load">Restore from a backup</button><p>Photos are kept only in this browser. Save a backup now and then, and use it to move to another device.</p></div></div>
+    <div id="more"><button id="dots" aria-label="Sync and backup" aria-expanded="false">Sync</button>
+      <div id="menu" hidden><form id="signin"><label for="s-mail">Email</label><input id="s-mail" type="email" autocomplete="username" required><label for="s-pass">Password</label><input id="s-pass" type="password" autocomplete="current-password" required><button class="go">Sign in to sync</button></form>
+        <div id="signed" hidden><p id="s-who"></p><button id="s-now">Sync now</button><button id="s-out">Sign out</button></div><hr><button id="save">Save a backup file</button><button id="load">Restore from a backup</button><p id="s-tip"></p></div></div>
     <button class="go" id="add">Add photos</button>
   </div>
   <div id="line"></div>
@@ -108,6 +110,7 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 <input type="file" id="bfile" accept=".json,application/json" hidden>
 
 <script crossorigin="anonymous" src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script crossorigin="anonymous" src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script crossorigin="anonymous" src="https://unpkg.com/exifr@7.1.3/dist/full.umd.js"></script>
 <script>
 {
@@ -115,6 +118,8 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 const START = {center:[85,15], zoom:1};                          // whole world, until there are photos to show
 const KINDS = ['Wildlife','Family','Trail','Lookout','Other'];
 const MAX_SIDE = 2000;                                            // stored photo size, pixels
+// Sync store. This key is meant to be public: the store only shows people their own photos, after sign-in.
+const SYNC_URL = 'https://yxppjkgkcaihytqqkwnt.supabase.co', SYNC_KEY = 'sb_publishable_zzVoNPUXdL8WJnOhX59k7w_wQhAQWPu';
 // ------------------------------------------------------
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const $ = id => document.getElementById(id);
@@ -130,8 +135,9 @@ const dbReady = new Promise((ok, no) => {
 const store = async (mode, fn) => { const db = await dbReady; return new Promise((ok, no) => {
   const t = db.transaction('photos', mode), q = fn(t.objectStore('photos'));
   t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); };
-const put = p => store('readwrite', s => s.put(p));
-const drop = id => store('readwrite', s => s.delete(id));
+const keep = p => store('readwrite', s => s.put(p));                          // save as is
+const put = async p => { p.edited = Date.now(); p.dirty = true; await keep(p); syncSoon(); };   // save a change made here
+const bin = async p => { await keep({id:p.id, gone:true, edited:Date.now(), dirty:true}); syncSoon(); };   // deleted, remembered so other devices hear of it
 
 function say(text, undo, label = 'Undo'){
   const [span, b] = $('say').children; span.textContent = text; b.hidden = !undo; b.textContent = label;
@@ -326,7 +332,7 @@ function view(p, ids){
   box.append(el('div', {className:'row'},
     el('button', {textContent:'Edit', onclick(){ openCard(p.id, ids, true); }}),
     el('button', {textContent:placed(p) ? 'Move pin' : 'Put on map', onclick(){ map.setPadding({bottom:0,right:0}); if (placed(p)) move(() => map.jumpTo({center:[p.lng,p.lat]})); queue = [p]; askPlace(); }}),
-    el('button', {className:'plain', textContent:'Delete', async onclick(){ await drop(p.id); photos = photos.filter(x => x !== p); shutCard(); draw(); say('Photo deleted', async () => { await put(p); photos.push(p); draw(); }); }})));
+    el('button', {className:'plain', textContent:'Delete', async onclick(){ await bin(p); photos = photos.filter(x => x !== p); shutCard(); draw(); say('Photo deleted', async () => { p.up = false; await put(p); photos.push(p); draw(); }); }})));
   return box;
 }
 function form(p, ids){
@@ -379,13 +385,90 @@ $('find').onsubmit = async e => { e.preventDefault(); const q = $('q').value.tri
 };
 $('q').oninput = () => $('hits').hidden = true;
 
+// ---------- sync: this device keeps everything; the private online store passes changes between devices ----------
+const cloud = SYNC_URL.startsWith('https') && self.supabase ? supabase.createClient(SYNC_URL, SYNC_KEY) : null;
+let user = null, syncing = false, again = false, syncTimer, lastSync = 0, trouble = '';
+const mark = {get(){ try { return JSON.parse(localStorage.getItem('photo-map-sync')) || {}; } catch { return {}; } }, set(v){ try { localStorage.setItem('photo-map-sync', JSON.stringify(v)); } catch {} }};
+function syncSoon(ms = 1200){ clearTimeout(syncTimer); if (user) syncTimer = setTimeout(sync, ms); }
+function showSync(){
+  $('dots').textContent = !cloud ? 'Backup' : !user ? 'Sign in' : syncing ? 'Syncing…' : trouble ? 'Not synced' : 'Synced';
+  $('signin').hidden = !cloud || !!user; $('signed').hidden = !user;
+  if (user) $('s-who').textContent = `${user.email}. ` + (syncing ? 'Syncing now.' : trouble || (lastSync ? 'Last synced '+new Date(lastSync).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})+'.' : ''));
+  $('s-tip').textContent = user ? 'A backup file is a spare copy in case anything goes wrong online.' : 'Until you sign in, photos are kept only on this device.';
+}
+const file = id => `${user.id}/${id}.jpg`, must = ({data, error}) => { if (error) throw error; return data; };
+const FIELDS = ['lat','lng','y','m','d','time','title','note','trip','kind','added'];
+
+async function pull(state){
+  // Start two minutes early, so a change saved at the same moment on another device is never missed.
+  const from = state.cursor ? new Date(Date.parse(state.cursor) - 120000).toISOString() : '1970-01-01T00:00:00Z', rows = [];
+  for (let i = 0;; i += 500) { const part = must(await cloud.from('photos').select('id,data,edited,deleted,synced').gte('synced', from).order('synced').order('id').range(i, i+499)); rows.push(...part); if (part.length < 500) break; }
+  const here = new Map((await store('readonly', s => s.getAll())).map(p => [p.id, p])); let failed = 0;
+  const take = async r => {
+    const old = here.get(r.id); if (old && (old.edited || 0) >= r.edited) return;
+    const live = photos.find(p => p.id === r.id);
+    if (live && (live.edited || 0) >= r.edited) return;                      // changed here while we were busy
+    if (r.deleted) { await keep({id:r.id, gone:true, edited:r.edited}); photos = photos.filter(p => p.id !== r.id); return; }
+    const d = Object.fromEntries(FIELDS.map(k => [k, r.data[k] ?? null])); if (!KINDS.includes(d.kind)) d.kind = 'Other';
+    for (const k of ['title','note','trip']) d[k] = String(d[k] ?? '');
+    let blob = live?.blob; if (!blob) blob = must(await cloud.storage.from('photos').download(file(r.id)));
+    const p = Object.assign(live || {id:r.id, blob, thumb:await thumbOf(blob)}, d, {edited:r.edited, dirty:false, up:true});
+    await keep(p); if (!live) photos.push(p);
+  };
+  for (let i = 0; i < rows.length; i += 4) {
+    await Promise.all(rows.slice(i, i+4).map(r => take(r).catch(e => { console.error(e); failed++; })));
+    if (i % 24 === 20) draw();
+  }
+  if (rows.length) draw();
+  if (failed) throw Error(`${failed} photos did not download`);
+  if (rows.length) { state.cursor = rows[rows.length-1].synced; mark.set(state); }
+}
+async function push(){
+  const mine = (await store('readonly', s => s.getAll())).filter(p => p.dirty);
+  for (const saved of mine) {
+    const p = saved.gone ? saved : photos.find(x => x.id === saved.id); if (!p) continue;
+    const stamp = p.edited, box = cloud.storage.from('photos');
+    if (!p.gone && !p.up) { must(await box.upload(file(p.id), p.blob, {upsert:true, contentType:'image/jpeg'})); p.up = true; }
+    must(await cloud.from('photos').upsert({id:p.id, owner:user.id, edited:stamp, deleted:!!p.gone, data: p.gone ? {} : Object.fromEntries(FIELDS.map(k => [k, p[k] ?? null]))}));
+    if (p.gone) { await box.remove([file(p.id)]); if (photos.some(x => x.id === p.id)) continue; }     // undone meanwhile
+    if (p.edited === stamp) { p.dirty = false; await keep(p); }
+  }
+}
+async function sync(){
+  if (!user) return; if (syncing) { again = true; return; }
+  syncing = true; trouble = ''; showSync();
+  try {
+    let state = mark.get();
+    if (state.uid !== user.id) {                                              // first time with this account on this device
+      state = {uid:user.id};
+      for (const p of await store('readonly', s => s.getAll())) { const q = p.gone ? p : photos.find(x => x.id === p.id); if (q) { q.edited ||= q.added || 1; q.dirty = true; q.up = false; await keep(q); } }
+      mark.set(state);
+    }
+    await pull(state); await push(); lastSync = Date.now();
+  } catch (e) { console.error(e); trouble = navigator.onLine ? 'Some changes have not synced yet. They are safe here and will be tried again.' : 'You are offline. Changes will sync later.'; }
+  syncing = false; showSync(); if (again) { again = false; syncSoon(); }
+}
+if (cloud) cloud.auth.onAuthStateChange((event, session) => { const before = user?.id; user = session?.user || null; showSync(); if (user && user.id !== before) syncSoon(100); });
+$('signin').onsubmit = async e => { e.preventDefault(); const b = $('signin').querySelector('button'); b.disabled = true;
+  const {error} = await cloud.auth.signInWithPassword({email:$('s-mail').value.trim(), password:$('s-pass').value}).catch(error => ({error}));
+  b.disabled = false; $('s-pass').value = '';
+  say(!error ? 'Signed in' : error.code === 'invalid_credentials' ? 'That email and password do not match' : 'Could not sign in. Check your connection and try again.');
+  if (!error) $('menu').hidden = true;
+};
+$('s-now').onclick = () => sync();
+$('s-out').onclick = async () => { await cloud.auth.signOut({scope:'local'}); say('Signed out. Photos stay on this device.'); };
+addEventListener('online', () => syncSoon(500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(300); });
+setInterval(() => { if (!document.hidden) syncSoon(0); }, 60000);
+showSync();
+
 // ---------- backup ----------
 $('dots').onclick = () => { const m = $('menu'); m.hidden = !m.hidden; $('dots').ariaExpanded = !m.hidden; };
 addEventListener('click', e => { if (!$('more').contains(e.target)) $('menu').hidden = true; });
 const toData = b => new Promise((ok,no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
 $('save').onclick = async () => { $('menu').hidden = true; if (!photos.length) return say('Nothing to back up yet');
   const parts = ['{"app":"photo-map","photos":['];
-  for (const [i,p] of photos.entries()) { const {thumb, blob, ...rest} = p; parts.push((i ? ',' : '')+JSON.stringify({...rest, image:await toData(blob)})); }
+  for (const [i,p] of photos.entries()) { const {thumb, blob, edited, dirty, up, ...rest} = p; parts.push((i ? ',' : '')+JSON.stringify({...rest, image:await toData(blob)})); }
   const t = new Date(), day = [t.getFullYear(), t.getMonth()+1, t.getDate()].map(n => String(n).padStart(2,'0')).join('-');
   const name = `photo-map-backup-${day}.json`, file = new File([...parts, ']}'], name, {type:'application/json'});
   // iPhone and iPad: hand the file to the share sheet, where "Save to Files" keeps it
@@ -409,7 +492,7 @@ $('bfile').onchange = async e => { const f = e.target.files[0]; e.target.value =
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 draw();
-store('readonly', s => s.getAll()).then(r => { photos = r; draw(); if (r.some(placed)) fitAll(r, true); }, () => say('This browser is blocking storage, so photos will not be kept. Turn off private browsing.'));
+store('readonly', s => s.getAll()).then(r => { photos = r.filter(p => !p.gone); draw(); if (photos.some(placed)) fitAll(photos, true); syncSoon(); }, () => say('This browser is blocking storage, so photos will not be kept. Turn off private browsing.'));
 }
 </script>
 </body>
