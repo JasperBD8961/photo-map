@@ -161,18 +161,29 @@ map.on('load', () => {
   const dem = {type:'raster-dem', encoding:'terrarium', tileSize:256, maxzoom:14, tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], attribution:'Terrain: Mapzen / AWS'};
   map.addSource('dem', dem); map.addSource('dem3d', dem);
   map.addSource('sat', {type:'raster', tileSize:256, maxzoom:14, tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'], attribution:'Sentinel-2 cloudless by EOX (Copernicus data 2020)'});
-  map.addLayer({id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}}, under);
+  map.addLayer({id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}, paint:{'raster-brightness-min':.1, 'raster-saturation':.15}}, under);
   map.addLayer({id:'hills', type:'hillshade', source:'dem', paint:{'hillshade-exaggeration':.45}}, under);
   for (const b of document.querySelectorAll('[data-look]')) b.onclick = () => {
     map.setLayoutProperty('sat', 'visibility', b.dataset.look === 'sat' ? 'visible' : 'none');
     map.setLayoutProperty('hills', 'visibility', b.dataset.look === 'sat' ? 'none' : 'visible');
     document.querySelectorAll('[data-look]').forEach(x => x.ariaPressed = x === b);
   };
-  $('tilt').onclick = () => {
+  $('tilt').onclick = async () => {
     const on = $('tilt').ariaPressed !== 'true'; $('tilt').ariaPressed = on;
-    map.setTerrain(on ? {source:'dem3d', exaggeration:1.3} : null); map.easeTo({pitch: on ? 62 : 0, bearing: on ? map.getBearing() : 0});
+    if (on) { await raise(); if (is3d()) map.easeTo({pitch:60, zoom:Math.min(map.getZoom(), 13.5), duration:1200, freezeElevation:true}); }
+    else { const at = {center:map.getCenter(), zoom:Math.min(map.getZoom(), 14)}; map.setTerrain(null); map.easeTo({...at, pitch:0, bearing:0, duration:800}); }
   };
 });
+
+// 3D: ground heights must be loaded before the camera moves, or it ends up inside a mountain.
+// So long moves happen with the ground flat, and it is raised again on arrival.
+const is3d = () => $('tilt').ariaPressed === 'true';
+const raise = () => new Promise(ok => { if (!is3d()) return ok(); map.setTerrain({source:'dem3d', exaggeration:1.2});
+  const t = setTimeout(ok, 6000); map.once('idle', () => { clearTimeout(t); ok(); }); });
+function move(go){
+  if (!is3d() || !map.getTerrain()) return go();
+  map.setTerrain(null); go(); map.isMoving() ? map.once('moveend', raise) : raise();
+}
 
 // Photos close together on screen share one pin with a count.
 function drawPins(){
@@ -191,7 +202,7 @@ function drawPins(){
     b.onclick = e => { e.stopPropagation(); if (queue.length) return;
       const box = new maplibregl.LngLatBounds(); items.forEach(i => box.extend([i.lng,i.lat]));
       const spread = box.getNorthEast().distanceTo(box.getSouthWest());
-      if (items.length > 1 && spread > 25 && map.getZoom() < 17) map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:18});
+      if (items.length > 1 && spread > 25 && map.getZoom() < 17) move(() => map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:18, duration:1500}));
       else openCard(p.id, items.map(i => i.id));
     };
     markers.push(new maplibregl.Marker({element:b, anchor:'bottom', offset:[0,-9]}).setLngLat([p.lng,p.lat]).addTo(map));
@@ -203,9 +214,9 @@ map.on('click', e => { if (queue.length) map.easeTo({center:e.lngLat}); });
 // ---------- trips and the world view ----------
 function fitAll(list, quick){
   const on = list.filter(placed); map.setPadding({top:0,bottom:0,left:0,right:0});
-  if (!on.length) return map.easeTo({...START, pitch:map.getPitch(), duration:quick ? 0 : 1200});
+  if (!on.length) return move(() => map.easeTo({...START, duration:quick ? 0 : 1200}));
   const box = new maplibregl.LngLatBounds(); on.forEach(p => box.extend([p.lng,p.lat]));
-  map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:13, duration:quick ? 0 : 1800});
+  move(() => map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:13, duration:quick ? 0 : 1800}));
 }
 const tripNames = () => [...new Set([...photos.slice().sort(byDate).map(p => p.trip), trip].filter(Boolean))];
 function drawTrips(){
@@ -268,8 +279,8 @@ async function addFiles(files, at){
   if (bad.length) say('Could not add '+bad.join(', ')+'. Try it as a JPEG.');
   else { const n = fresh.filter(placed).length; say(n ? `${n} of ${fresh.length} placed on the map` : 'Now choose where it was taken'); }
   const on = fresh.filter(placed);
-  if (on.length === 1) map.flyTo({center:[on[0].lng,on[0].lat], zoom:Math.max(map.getZoom(),14)});
-  else if (on.length) { const box = new maplibregl.LngLatBounds(); on.forEach(p => box.extend([p.lng,p.lat])); map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:15}); }
+  if (on.length === 1) move(() => map.flyTo({center:[on[0].lng,on[0].lat], zoom:Math.max(map.getZoom(),14), duration:1800}));
+  else if (on.length) { const box = new maplibregl.LngLatBounds(); on.forEach(p => box.extend([p.lng,p.lat])); move(() => map.fitBounds(box, {padding:{top:180,bottom:60,left:60,right:70}, maxZoom:15, duration:1800})); }
   queue = fresh.filter(p => !placed(p));
   if (queue.length) askPlace(); else if (fresh.length === 1) openCard(fresh[0].id, null, true);
 }
@@ -306,7 +317,7 @@ function openCard(id, ids, edit){
   if (at > 0) pic.append(el('button', {id:'prev', ariaLabel:'Earlier photo', textContent:'‹', onclick(){ openCard(run[at-1], ids); }}));
   if (at >= 0 && at < run.length-1) pic.append(el('button', {id:'next', ariaLabel:'Later photo', textContent:'›', onclick(){ openCard(run[at+1], ids); }}));
   $('card').append(pic, edit ? form(p, ids) : view(p, ids)); $('card').hidden = false; $('card').scrollTop = 0;
-  if (!edit && placed(p)) map.easeTo({center:[p.lng,p.lat], zoom:Math.max(map.getZoom(),13), padding: innerWidth < 760 ? {bottom:Math.round(stage.clientHeight*.5),right:0} : {right:380,bottom:0}});
+  if (!edit && placed(p)) move(() => map.easeTo({center:[p.lng,p.lat], zoom:Math.max(map.getZoom(),13), padding: innerWidth < 760 ? {bottom:Math.round(stage.clientHeight*.5),right:0} : {right:380,bottom:0}}));
   else map.setPadding({bottom:0,right:0});
 }
 function view(p, ids){
@@ -314,7 +325,7 @@ function view(p, ids){
   if (p.note) box.append(el('p', {textContent:p.note}));
   box.append(el('div', {className:'row'},
     el('button', {textContent:'Edit', onclick(){ openCard(p.id, ids, true); }}),
-    el('button', {textContent:placed(p) ? 'Move pin' : 'Put on map', onclick(){ map.setPadding({bottom:0,right:0}); if (placed(p)) map.jumpTo({center:[p.lng,p.lat]}); queue = [p]; askPlace(); }}),
+    el('button', {textContent:placed(p) ? 'Move pin' : 'Put on map', onclick(){ map.setPadding({bottom:0,right:0}); if (placed(p)) move(() => map.jumpTo({center:[p.lng,p.lat]})); queue = [p]; askPlace(); }}),
     el('button', {className:'plain', textContent:'Delete', async onclick(){ await drop(p.id); photos = photos.filter(x => x !== p); shutCard(); draw(); say('Photo deleted', async () => { await put(p); photos.push(p); draw(); }); }})));
   return box;
 }
@@ -362,7 +373,7 @@ $('find').onsubmit = async e => { e.preventDefault(); const q = $('q').value.tri
     if (!hits.length) return say('No place found with that name');
     box.replaceChildren(...hits.map(h => el('button', {type:'button', textContent:h.name, onclick(){
       box.hidden = true; $('q').blur();
-      h.box ? map.fitBounds(h.box, {maxZoom:15, padding:30}) : map.flyTo({center:h.at, zoom:14}); }})));
+      move(() => h.box ? map.fitBounds(h.box, {maxZoom:is3d() ? 13.5 : 15, padding:30, duration:2500}) : map.flyTo({center:h.at, zoom:is3d() ? 13.5 : 14, duration:2500})); }})));
     box.hidden = false;
   } catch { say('Place search is not available right now'); }
 };
